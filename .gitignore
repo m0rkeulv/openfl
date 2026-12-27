@@ -43,3 +43,6 @@ packages/*/lib
 **/TestSuite.hx
 **/test/index.js
 **/.haxelib
+ndll/Windows64/rr.hdll
+ndll/Windows64/rr.lib
+ndll/Windows64/rr.ndll

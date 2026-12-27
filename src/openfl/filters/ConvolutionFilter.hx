@@ -247,8 +247,7 @@ class ConvolutionFilter extends BitmapFilter
 		return new ConvolutionFilter(matrixX, matrixY, __matrix, divisor, bias, preserveAlpha, clamp, color, alpha);
 	}
 
-	@:noCompletion private override function __applyFilter(bitmapData:BitmapData, sourceBitmapData:BitmapData, sourceRect:Rectangle,
-			destPoint:Point):BitmapData
+	@:noCompletion private override function __applyFilter(bitmapData:BitmapData, sourceBitmapData:BitmapData, sourceRect:Rectangle, destPoint:Point):BitmapData
 	{
 		#if lime
 		var sourceImage = sourceBitmapData.image;
@@ -269,7 +268,8 @@ class ConvolutionFilter extends BitmapFilter
 		var destStride = bitmapData.width * 4;
 
 		var sx = Std.int(sourceRect.x), sy = Std.int(sourceRect.y);
-		var width = Std.int(sourceRect.width), height = Std.int(sourceRect.height);
+		var width = Std.int(sourceRect.width),
+			height = Std.int(sourceRect.height);
 		var dx = Std.int(destPoint.x), dy = Std.int(destPoint.y);
 		if (width <= 0 || height <= 0) return bitmapData;
 
@@ -280,26 +280,45 @@ class ConvolutionFilter extends BitmapFilter
 		// On native targets the pixel bytes are read and written through
 		// haxe.io.Bytes, a plain memory access, typed-array element access is a
 		// call per byte there. The byte order and the premultiplied conversion
-		// follow lime.math.RGBA exactly. On js RGBA is used as is.
+		// follow lime.math.RGBA exactly. On js RGBA is used as is: the buffer of the
+		// pixels is a js.lib.ArrayBuffer there, no haxe.io.Bytes.
 		#if js
 		var direct = false;
+		var sourceBytes:haxe.io.Bytes = null;
+		var destBytes:haxe.io.Bytes = null;
 		#else
 		var direct = true;
+		var sourceBytes:haxe.io.Bytes = sourceData.buffer;
+		var destBytes:haxe.io.Bytes = destData.buffer;
 		#end
-		var sourceBytes:haxe.io.Bytes = direct ? sourceData.buffer : null;
-		var destBytes:haxe.io.Bytes = direct ? destData.buffer : null;
 		var sr = 0, sg = 1, sb = 2, sa = 3; // channel byte positions in the source
 		switch (sourceFormat)
 		{
-			case ARGB32: sr = 1; sg = 2; sb = 3; sa = 0;
-			case BGRA32: sr = 2; sg = 1; sb = 0; sa = 3;
+			case ARGB32:
+				sr = 1;
+				sg = 2;
+				sb = 3;
+				sa = 0;
+			case BGRA32:
+				sr = 2;
+				sg = 1;
+				sb = 0;
+				sa = 3;
 			default:
 		}
 		var dr = 0, dg = 1, db = 2, da = 3;
 		switch (destFormat)
 		{
-			case ARGB32: dr = 1; dg = 2; db = 3; da = 0;
-			case BGRA32: dr = 2; dg = 1; db = 0; da = 3;
+			case ARGB32:
+				dr = 1;
+				dg = 2;
+				db = 3;
+				da = 0;
+			case BGRA32:
+				dr = 2;
+				dg = 1;
+				db = 0;
+				da = 3;
 			default:
 		}
 
@@ -315,7 +334,10 @@ class ConvolutionFilter extends BitmapFilter
 			{
 				for (x in 0...width)
 				{
-					var r = sourceBytes.get(offset + sr), g = sourceBytes.get(offset + sg), b = sourceBytes.get(offset + sb), a = sourceBytes.get(offset + sa);
+					var r = sourceBytes.get(offset + sr),
+						g = sourceBytes.get(offset + sg),
+						b = sourceBytes.get(offset + sb),
+						a = sourceBytes.get(offset + sa);
 					if (sourcePremultiplied && a != 0 && a != 0xFF)
 					{
 						var unmult = 255.0 / a;
@@ -351,7 +373,9 @@ class ConvolutionFilter extends BitmapFilter
 
 		var scale = 1.0 / (divisor != 0 ? divisor : 1.0);
 		var cx = mx >> 1, cy = my >> 1;
-		var subR = (color >> 16) & 0xFF, subG = (color >> 8) & 0xFF, subB = color & 0xFF;
+		var subR = (color >> 16) & 0xFF,
+			subG = (color >> 8) & 0xFF,
+			subB = color & 0xFF;
 		var subA = Std.int(Math.max(0, Math.min(1, alpha)) * 255);
 
 		// the non-zero taps as offsets into the source array (interior pixels

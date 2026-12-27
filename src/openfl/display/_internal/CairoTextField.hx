@@ -32,6 +32,20 @@ class CairoTextField
 {
 	public static function render(textField:TextField, renderer:CairoRenderer, transform:Matrix):Void
 	{
+		#if (lime_cairo && !(openfl_legacy_scale9grid && !cairo))
+		// a text field inside an object with a 9-slice grid is scaled plainly (see Scale9GridCut)
+		if (Scale9GridCut.enter(textField.__graphics))
+		{
+			__render(textField, renderer, transform);
+			Scale9GridCut.leave(textField.__graphics);
+			return;
+		}
+		#end
+		__render(textField, renderer, transform);
+	}
+
+	private static function __render(textField:TextField, renderer:CairoRenderer, transform:Matrix):Void
+	{
 		#if lime_cairo
 		var textEngine = textField.__textEngine;
 		// textBounds maximizes rendering efficiency by clipping the rectangle to a minimal size containing only the text. Measurements
@@ -393,10 +407,19 @@ class CairoTextField
 
 							if (start != null && end != null)
 							{
-								cairo.setSourceRGB(0, 0, 0);
+								var selectionHighlightColor = textField.selectionHighlightColor;
+								var r = ((selectionHighlightColor & 0xFF0000) >>> 16) / 0xFF;
+								var g = ((selectionHighlightColor & 0x00FF00) >>> 8) / 0xFF;
+								var b = (selectionHighlightColor & 0x0000FF) / 0xFF;
+								cairo.setSourceRGB(r, g, b);
 								cairo.rectangle(scrollX + start.x - bounds.x, start.y + scrollY, end.x - start.x, group.height);
 								cairo.fill();
-								cairo.setSourceRGB(1, 1, 1);
+
+								var selectionTextColor = textField.selectionTextColor;
+								var r = ((selectionTextColor & 0xFF0000) >>> 16) / 0xFF;
+								var g = ((selectionTextColor & 0x00FF00) >>> 8) / 0xFF;
+								var b = (selectionTextColor & 0x0000FF) / 0xFF;
+								cairo.setSourceRGB(r, g, b);
 
 								// TODO: draw only once
 

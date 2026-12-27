@@ -255,11 +255,9 @@ import lime.math.Vector2;
 	@:noCompletion private static var __glDepthStencil:Int = -1;
 	@:noCompletion private static var __glMaxTextureMaxAnisotropy:Int = -1;
 	@:noCompletion private static var __glMaxViewportDims:Int = -1;
-	@:noCompletion private static var __glMemoryCurrentAvailable:Int = -1;
-	@:noCompletion private static var __glMemoryTotalAvailable:Int = -1;
 	@:noCompletion private static var __glTextureMaxAnisotropy:Int = -1;
 
-	@:noCompletion private var gl:#if lime WebGLRenderContext #else Dynamic #end;
+	@:noCompletion @:isVar private var gl(get, null):#if lime WebGLRenderContext #else Dynamic #end;
 	@:noCompletion private var __backBufferPixelRatio:Float;
 	@:noCompletion private var __backBufferAntiAlias:Int;
 	@:noCompletion private var __backBufferTexture:RectangleTexture;
@@ -272,6 +270,7 @@ import lime.math.Vector2;
 	@:noCompletion private var __enableErrorChecking:Bool;
 	@:noCompletion private var __fragmentConstants:Float32Array;
 	@:noCompletion private var __frontBufferTexture:RectangleTexture;
+	@:noCompletion private var __memoryUsage:Float = 0;
 	@:noCompletion private var __positionScale:Float32Array; // TODO: Better approach?
 	@:noCompletion private var __present:Bool;
 	@:noCompletion private var __programs:Map<String, Program3D>;
@@ -377,15 +376,6 @@ import lime.math.Vector2;
 			#end
 		}
 
-		if (__glMemoryTotalAvailable == -1)
-		{
-			var extension = gl.getExtension("NVX_gpu_memory_info");
-			if (extension != null)
-			{
-				__glMemoryTotalAvailable = extension.GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX;
-				__glMemoryCurrentAvailable = extension.GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX;
-			}
-		}
 		#end
 
 		if (__driverInfo == null)
@@ -637,38 +627,38 @@ import lime.math.Vector2;
 				var scaledWidth = wantsBestResolution ? width : Std.int(width * pixelRatio);
 				var scaledHeight = wantsBestResolution ? height : Std.int(height * pixelRatio);
 				#end
-				var vertexData = new Vector<Float>([
+				var vertexData:Array<Float> = [
 					scaledWidth,
 					scaledHeight,
-					0,
-					1,
-					1,
-					0,
+					0.0,
+					1.0,
+					1.0,
+					0.0,
 					scaledHeight,
-					0,
-					0,
-					1,
+					0.0,
+					0.0,
+					1.0,
 					scaledWidth,
-					0,
-					0,
-					1,
-					0,
-					0,
-					0,
-					0,
-					0,
+					0.0,
+					0.0,
+					1.0,
+					0.0,
+					0.0,
+					0.0,
+					0.0,
+					0.0,
 					0.0
-				]);
+				];
 
-				__stage3D.__vertexBuffer.uploadFromVector(vertexData, 0, 20);
+				__stage3D.__vertexBuffer.uploadFromArray(vertexData, 0, 20);
 
 				if (__stage3D.__indexBuffer == null)
 				{
 					__stage3D.__indexBuffer = createIndexBuffer(6);
 
-					var indexData = new Vector<UInt>([0, 1, 2, 2, 1, 3]);
+					var indexData:Array<UInt> = [0, 1, 2, 2, 1, 3];
 
-					__stage3D.__indexBuffer.uploadFromVector(indexData, 0, 6);
+					__stage3D.__indexBuffer.uploadFromArray(indexData, 0, 6);
 				}
 			}
 
@@ -1431,13 +1421,18 @@ import lime.math.Vector2;
 		{
 			for (i in 0...program.__samplerStates.length)
 			{
+				var programSamplerState = program.__samplerStates[i];
+				if (programSamplerState == null)
+				{
+					continue;
+				}
 				if (__state.samplerStates[i] == null)
 				{
-					__state.samplerStates[i] = program.__samplerStates[i].clone();
+					__state.samplerStates[i] = programSamplerState.clone();
 				}
 				else
 				{
-					__state.samplerStates[i].copyFrom(program.__samplerStates[i]);
+					__state.samplerStates[i].copyFrom(programSamplerState);
 				}
 			}
 		}
@@ -1620,6 +1615,63 @@ import lime.math.Vector2;
 		than `numRegisters*4`
 	**/
 	public function setProgramConstantsFromVector(programType:Context3DProgramType, firstRegister:Int, data:Vector<Float>, numRegisters:Int = -1):Void
+	{
+		if (numRegisters == 0) return;
+
+		if (__state.program != null && __state.program.__format == GLSL) {}
+		else
+		{
+			if (numRegisters == -1)
+			{
+				numRegisters = (data.length >> 2);
+			}
+
+			var isVertex = (programType == VERTEX);
+			var dest = isVertex ? __vertexConstants : __fragmentConstants;
+			var source = data;
+
+			var sourceIndex = 0;
+			var destIndex = firstRegister * 4;
+
+			for (i in 0...numRegisters)
+			{
+				dest[destIndex++] = source[sourceIndex++];
+				dest[destIndex++] = source[sourceIndex++];
+				dest[destIndex++] = source[sourceIndex++];
+				dest[destIndex++] = source[sourceIndex++];
+			}
+
+			if (__state.program != null)
+			{
+				__state.program.__markDirty(isVertex, firstRegister, numRegisters);
+			}
+		}
+	}
+
+	/**
+		Sets the constant inputs for the shader programs.
+
+		Sets an array of constants to be accessed by a vertex or fragment shader
+		program. Constants set in Program3D are accessed within the shader programs as
+		constant registers. Each constant register is comprised of 4 floating point
+		values (x, y, z, w). Therefore every register requires 4 entries in the data
+		Vector. The number of registers that you can set for vertex program and
+		fragment program depends on the Context3DProfile.
+
+		@param	programType	The type of shader program, either
+		`Context3DProgramType.VERTEX` or `Context3DProgramType.FRAGMENT`.
+		@param	firstRegister	the index of the first constant register to set.
+		@param	data	the floating point constant values. There must be at least
+		`numRegisters` 4 elements in data.
+		@param	numRegisters	the number of constants to set. Specify -1, the default
+		value, to set enough registers to use all of the available data.
+		@throws	TypeError	Null Pointer Error: when data is `null`.
+		@throws	RangeError	Constant Register Out Of Bounds: when attempting to set more
+		than the maximum number of shader constant registers.
+		@throws	RangeError	Bad Input Size: When the number of elements in data is less
+		than `numRegisters*4`
+	**/
+	public function setProgramConstantsFromArray(programType:Context3DProgramType, firstRegister:Int, data:Array<Float>, numRegisters:Int = -1):Void
 	{
 		if (numRegisters == 0) return;
 
@@ -2016,9 +2068,14 @@ import lime.math.Vector2;
 		// }
 	}
 
+	@:noCompletion private function __changeMemoryUsage(delta:Int):Void
+	{
+		__memoryUsage += delta;
+	}
+
 	@:noCompletion private function __dispose():Void
 	{
-		driverInfo += " (Disposed)";
+		driverInfo = "Disposed";
 
 		if (__stage3D != null)
 		{
@@ -2199,8 +2256,10 @@ import lime.math.Vector2;
 		if (__state.renderToTexture != null)
 		{
 			if (#if openfl_disable_context_cache true #else __contextState.renderToTexture != __state.renderToTexture
+				|| __contextState.renderToTextureSurfaceSelector != __state.renderToTextureSurfaceSelector
 				|| __contextState.renderToTextureDepthStencil != __state.renderToTextureDepthStencil
-				|| __contextState.renderToTextureSurfaceSelector != __state.renderToTextureSurfaceSelector #end)
+				|| __contextState.renderToTextureAntiAlias != __state.renderToTextureAntiAlias
+				|| __contextState.__currentGLFramebuffer != __state.renderToTexture.__glFramebuffer #end)
 			{
 				var framebuffer = __state.renderToTexture.__getGLFramebuffer(__state.renderToTextureDepthStencil, __state.renderToTextureAntiAlias,
 					__state.renderToTextureSurfaceSelector);
@@ -2398,8 +2457,8 @@ import lime.math.Vector2;
 				}
 
 				#if (desktop && !html5)
-				// TODO: Cache?
-				gl.enable(gl.TEXTURE_2D);
+				// Shaders ignore this switch, and OpenGL has it for the first units only
+				if (i == 0) gl.enable(gl.TEXTURE_2D);
 				#end
 
 				__contextState.textures[i] = texture;
@@ -2413,9 +2472,21 @@ import lime.math.Vector2;
 				__bindGLTexture2D(null);
 			}
 
-			if (__state.program != null && __state.program.__format == AGAL && samplerState.textureAlpha)
+			sampler++;
+		}
+
+		// separate alpha textures (for ETC1) are bound last, to the units after the program's
+		// samplers, so that binding the textures above never replaces them
+		if (__state.program != null && __state.program.__format == AGAL)
+		{
+			for (i in 0...__state.textures.length)
 			{
-				gl.activeTexture(gl.TEXTURE0 + sampler + 4);
+				var alphaSampler = __state.program.__agalAlphaSamplers[i];
+				if (alphaSampler == null || !__state.samplerStates[i].textureAlpha) continue;
+
+				texture = __state.textures[i];
+				samplerState = __state.samplerStates[i];
+				gl.activeTexture(gl.TEXTURE0 + alphaSampler.regIndex);
 
 				if (texture != null && texture.__alphaTexture != null)
 				{
@@ -2429,24 +2500,17 @@ import lime.math.Vector2;
 					}
 
 					texture.__alphaTexture.__setSamplerState(samplerState);
-					gl.uniform1i(__state.program.__agalAlphaSamplerEnabled[sampler].location, 1);
-
-					#if (desktop && !html5)
-					// TODO: Cache?
-					gl.enable(gl.TEXTURE_2D);
-					#end
+					gl.uniform1i(__state.program.__agalAlphaSamplerEnabled[i].location, 1);
 				}
 				else
 				{
 					__bindGLTexture2D(null);
-					if (__state.program.__agalAlphaSamplerEnabled[sampler] != null)
+					if (__state.program.__agalAlphaSamplerEnabled[i] != null)
 					{
-						gl.uniform1i(__state.program.__agalAlphaSamplerEnabled[sampler].location, 0);
+						gl.uniform1i(__state.program.__agalAlphaSamplerEnabled[i].location, 0);
 					}
 				}
 			}
-
-			sampler++;
 		}
 	}
 
@@ -2626,6 +2690,18 @@ import lime.math.Vector2;
 		}
 	}
 
+	@:noCompletion private function get_gl():#if lime WebGLRenderContext #else Dynamic #end
+	{
+		#if (lime && (cpp || hl || neko))
+		// Used outside of its own window's render, its window's context is made current first
+		if (Stage.__contextStage != __stage && __stage != null)
+		{
+			__stage.__makeContextCurrent();
+		}
+		#end
+		return gl;
+	}
+
 	@:noCompletion private function __setGLBlend(enable:Bool):Void
 	{
 		if (#if openfl_disable_context_cache true #else __contextState.__enableGLBlend != enable #end)
@@ -2747,18 +2823,8 @@ import lime.math.Vector2;
 
 	@:noCompletion private function get_totalGPUMemory():Int
 	{
-		if (__glMemoryCurrentAvailable != -1)
-		{
-			// TODO: Return amount used by this application only
-			var current = gl.getParameter(__glMemoryCurrentAvailable);
-			var total = gl.getParameter(__glMemoryTotalAvailable);
-
-			if (total > 0)
-			{
-				return (total - current) * 1024;
-			}
-		}
-		return 0;
+		// Bytes are counted in a Float, so that more than 2 GiB reads as the largest Int instead of wrapping
+		return __memoryUsage < 0x7FFFFFFF ? Std.int(__memoryUsage) : 0x7FFFFFFF;
 	}
 }
 #else

@@ -161,8 +161,7 @@ class CanvasRenderer extends DisplayObjectRenderer
 	{
 		context.save();
 
-		setTransform(mask.__renderTransform, context);
-
+		// each object of the mask adds its paths under its own transform (__renderDrawableMask)
 		context.beginPath();
 		__renderDrawableMask(mask);
 		context.closePath();
@@ -871,6 +870,10 @@ class CanvasRenderer extends DisplayObjectRenderer
 	@:noCompletion private function __renderDrawableMask(object:IBitmapDrawable):Void
 	{
 		if (object == null) return;
+
+		// a path takes the transform it is added under: the children of a mask sprite each have
+		// their own, as the OpenGL renderer draws them
+		setTransform(object.__renderTransform, context);
 
 		switch (object.__drawableType)
 		{

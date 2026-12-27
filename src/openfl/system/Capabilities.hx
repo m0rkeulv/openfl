@@ -473,10 +473,23 @@ import sys.io.Process;
 		corresponding to the capability for which you are testing. For more
 		information, see the Capabilities class description.
 
+		OpenFL reports its own version after the platform, such as
+		`LNX 9,5,0,0`. Code that checks for a Flash Player or AIR runtime
+		version can be given one with the `openfl_capabilities_version` define,
+		in the same _majorVersion,minorVersion,buildNumber,internalBuildNumber_
+		format:
+
+		```xml
+		<haxedef name="openfl_capabilities_version" value="51,1,3,0" />
+		```
+
 		The server string is `V`.
 	**/
 	public static var version(get, never):String;
 
+	#if linux
+	@:noCompletion private static var __os:String;
+	#end
 	@:noCompletion private static var __standardDensities:Array<Int> = [120, 160, 240, 320, 480, 640, 800, 960];
 
 	#if openfljs
@@ -648,7 +661,7 @@ import sys.io.Process;
 		#end
 	}
 
-	@:noCompletion private static inline function get_os():String
+	@:noCompletion private static function get_os():String
 	{
 		#if lime
 		#if (ios || tvos)
@@ -656,17 +669,21 @@ import sys.io.Process;
 		#elseif mac
 		return "Mac OS " + System.platformVersion;
 		#elseif linux
-		var kernelVersion = "";
-		try
+		if (__os == null)
 		{
-			var process = new Process("uname", ["-r"]);
-			kernelVersion = StringTools.trim(process.stdout.readLine().toString());
-			process.close();
+			var kernelVersion = "";
+			try
+			{
+				var process = new Process("uname", ["-r"]);
+				kernelVersion = StringTools.trim(process.stdout.readAll().toString());
+				// wait for uname to exit, or it remains as a zombie process
+				process.exitCode();
+				process.close();
+			}
+			catch (e:Dynamic) {}
+			__os = (kernelVersion != "") ? "Linux " + kernelVersion : "Linux";
 		}
-		catch (e:Dynamic) {}
-		if (kernelVersion != "") return "Linux " + kernelVersion;
-		else
-			return "Linux";
+		return __os;
 		#else
 		var label = System.platformLabel;
 		return label != null ? label : "";
@@ -813,7 +830,14 @@ import sys.io.Process;
 		var value = "OFL";
 		#end
 
-		if (Compiler.getDefine("openfl") != null)
+		// openfl_capabilities_version reports a Flash or AIR runtime version (e.g. 51,1,3,0) instead of
+		// OpenFL's, for code that checks it, such as Starling (at least 19).
+		var runtimeVersion:String = Compiler.getDefine("openfl_capabilities_version");
+		if (runtimeVersion != null)
+		{
+			value += " " + runtimeVersion;
+		}
+		else if (Compiler.getDefine("openfl") != null)
 		{
 			value += " " + StringTools.replace(Compiler.getDefine("openfl"), ".", ",") + ",0";
 		}

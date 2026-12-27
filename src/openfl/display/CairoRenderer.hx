@@ -179,8 +179,7 @@ class CairoRenderer extends DisplayObjectRenderer
 	{
 		cairo.save();
 
-		applyMatrix(mask.__renderTransform, cairo);
-
+		// each object of the mask adds its paths under its own transform (__renderDrawableMask)
 		cairo.newPath();
 		__renderDrawableMask(mask);
 		cairo.clip();
@@ -1111,6 +1110,10 @@ class CairoRenderer extends DisplayObjectRenderer
 	@:noCompletion private function __renderDrawableMask(object:IBitmapDrawable):Void
 	{
 		if (object == null) return;
+
+		// a path takes the transform it is added under: the children of a mask sprite each have
+		// their own, as the OpenGL renderer draws them
+		applyMatrix(object.__renderTransform, cairo);
 
 		switch (object.__drawableType)
 		{

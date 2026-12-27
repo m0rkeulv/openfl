@@ -809,6 +809,8 @@ import lime.ui.KeyCode;
 			// case KeyCode.BACKLIGHT_UP: 0x40000118;
 			// case KeyCode.EJECT: 0x40000119;
 			// case KeyCode.SLEEP: 0x4000011A;
+			// The keys that have no value in Flash keep the code of Lime, such as the back button of
+			// Android (0x4000010E), or that of their character (1092 for ф). Programs compare with these
 			default: cast key;
 		}
 	}

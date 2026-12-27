@@ -284,6 +284,13 @@ class OpenGLRenderer extends DisplayObjectRenderer
 			// INVERT only uses the object's alpha: draw it as a white silhouette (see __setBlendMode)
 			colorTransform = __invertSilhouette;
 		}
+		else if (colorTransform != null && __worldColorTransform != null)
+		{
+			// a renderer that draws into a cached picture or a BitmapData cancels the colour of
+			// what it draws (see __updateCacheBitmap and BitmapData.draw): the colour is applied
+			// to the finished picture, after the filters
+			colorTransform = __getColorTransform(colorTransform);
+		}
 
 		var enabled = (colorTransform != null && !colorTransform.__isDefault(true) && !__coverageOnly);
 		applyHasColorTransform(enabled);
@@ -431,7 +438,8 @@ class OpenGLRenderer extends DisplayObjectRenderer
 	{
 		__currentShaderBuffer = null;
 
-		if (__currentShader == shader) return;
+		// The shader may have been drawn by another window's renderer since, with its context
+		if (__currentShader == shader && (shader == null || shader.__context == __context3D)) return;
 
 		if (__currentShader != null)
 		{
@@ -611,9 +619,8 @@ class OpenGLRenderer extends DisplayObjectRenderer
 	{
 		if (shader != null)
 		{
-			// TODO: Change of GL context?
-
-			if (shader.__context == null)
+			// A shader can be drawn by the renderer of each window, so it takes this one's context
+			if (shader.__context != __context3D)
 			{
 				shader.__context = __context3D;
 				shader.__init();
@@ -630,9 +637,8 @@ class OpenGLRenderer extends DisplayObjectRenderer
 	{
 		if (shader != null)
 		{
-			// TODO: Change of GL context?
-
-			if (shader.__context == null)
+			// A shader can be drawn by the renderer of each window, so it takes this one's context
+			if (shader.__context != __context3D)
 			{
 				shader.__context = __context3D;
 				shader.__init();
@@ -649,9 +655,8 @@ class OpenGLRenderer extends DisplayObjectRenderer
 	{
 		if (shader != null)
 		{
-			// TODO: Change of GL context?
-
-			if (shader.__context == null)
+			// A shader can be drawn by the renderer of each window, so it takes this one's context
+			if (shader.__context != __context3D)
 			{
 				shader.__context = __context3D;
 				shader.__init();
@@ -1953,18 +1958,21 @@ class OpenGLRenderer extends DisplayObjectRenderer
 				top = clipRect.y - __groupOffsetY;
 			var right = clipRect.right - __groupOffsetX,
 				bottom = clipRect.bottom - __groupOffsetY;
-			var x = Math.ffloor(left);
-			var y = Math.ffloor(top);
-			var width = (clipRect.width > 0 ? Math.fceil(right) - x : 0);
-			var height = (clipRect.height > 0 ? Math.fceil(bottom) - y : 0);
+
+			// Every pixel that the rectangle touches, so that clipped neighbors leave no gap between them. The small
+			// amount keeps a rounding error from adding a pixel to an edge that is on a whole one
+			var x = Math.ffloor(left + 0.001);
+			var y = Math.ffloor(top + 0.001);
+			var width = clipRect.width > 0 ? Math.fceil(right - 0.001) - x : 0;
+			var height = clipRect.height > 0 ? Math.fceil(bottom - 0.001) - y : 0;
 			#if !openfl_dpi_aware
 			if (__context3D.__backBufferWantsBestResolution)
 			{
-				var uv = 1.5 / __pixelRatio;
-				x = left / __pixelRatio;
-				y = top / __pixelRatio;
-				width = (clipRect.width > 0 ? (right / __pixelRatio) - x + uv : 0);
-				height = (clipRect.height > 0 ? (bottom / __pixelRatio) - y + uv : 0);
+				// Context3D multiplies by the scale again, and drops the fraction, also of what is outside of the window
+				x = (x < 0 ? x - 0.01 : x + 0.01) / __pixelRatio;
+				y = (y < 0 ? y - 0.01 : y + 0.01) / __pixelRatio;
+				width = width > 0 ? (width + 0.01) / __pixelRatio : 0;
+				height = height > 0 ? (height + 0.01) / __pixelRatio : 0;
 			}
 			#end
 

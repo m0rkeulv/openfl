@@ -72,8 +72,12 @@ class Context3DTilemap
 		if (tilemap.tileAlphaEnabled) dataPerVertex++;
 		if (tilemap.tileColorTransformEnabled) dataPerVertex += 8;
 
+		// the tiles' colours go into the buffer: relative to the renderer's world colour, as
+		// applyColorTransform gives it to every other object (see there)
+		var colorTransform = (renderer.__worldColorTransform != null
+			&& tilemap.tileColorTransformEnabled) ? renderer.__getColorTransform(tilemap.__worldColorTransform) : tilemap.__worldColorTransform;
 		buildBufferTileContainer(tilemap, tilemap.__group, renderer, parentTransform, tilemap.__tileset, tilemap.tileAlphaEnabled, tilemap.__worldAlpha,
-			tilemap.tileColorTransformEnabled, tilemap.__worldColorTransform, null, rect, matrix);
+			tilemap.tileColorTransformEnabled, colorTransform, null, rect, matrix);
 
 		tilemap.__buffer.flushVertexBufferData();
 

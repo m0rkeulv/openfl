@@ -274,7 +274,10 @@ import lime._internal.graphics.ImageDataUtil; // TODO
 		var colorG = (((__color >> 8) & 0xFF) / 255.0) * __alpha;
 		var colorB = ((__color & 0xFF) / 255.0) * __alpha;
 
-		var fxR = new Array<Float>(), fxG = new Array<Float>(), fxB = new Array<Float>(), fxA = new Array<Float>();
+		var fxR = new Array<Float>(),
+			fxG = new Array<Float>(),
+			fxB = new Array<Float>(),
+			fxA = new Array<Float>();
 		for (i in 0...width * height)
 		{
 			var glowCoverage = mask[i] * __strength;
@@ -303,7 +306,7 @@ import lime._internal.graphics.ImageDataUtil; // TODO
 
 		if (blurPass < numBlurPasses)
 		{
-			//NOTE: strength and alpha only applied on last pass.
+			// NOTE: strength and alpha only applied on last pass.
 			var lastPass = blurPass == (numBlurPasses - 1);
 			var strength = lastPass ? __strength : 1.0;
 			var passAlpha = lastPass ? __alpha : 1.0;

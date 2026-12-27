@@ -579,12 +579,34 @@ class DisplayObjectRenderer extends EventDispatcher
 			// software and hardware renderers stores cache differently and can not reuse each others cache.
 			// 	__texture (GPU) vs image (software), so when  renderer is switched (ex. BitmapData.draw)
 			// we need to perform a new render.
-			if (!needRender
-				&& displayObject.__cacheBitmapRenderer != null
-				&& displayObject.__cacheBitmapRenderer.__type != renderType)
+			if (!needRender && displayObject.__cacheBitmapRenderer != null && displayObject.__cacheBitmapRenderer.__type != renderType)
 			{
 				needRender = true;
 			}
+
+			// nor the bitmaps themselves: the OpenGL renderer leaves its pixels in textures and the
+			// result of its filter passes in whichever bitmap the last pass wrote, the software
+			// renderers in images; each kind reusing the other's bitmaps showed stale or empty
+			// pixels (an object with a ColorMatrixFilter left out of a BitmapData.draw after the
+			// window, a glowing object gone from the window after the draw). So when another kind
+			// of renderer draws the object than the one that made its bitmaps, they start anew.
+			if (displayObject.__cacheBitmapRendererType != null && displayObject.__cacheBitmapRendererType != renderer.__type)
+			{
+				needRender = true;
+				for (old in [
+					displayObject.__cacheBitmapData,
+					displayObject.__cacheBitmapData2,
+					displayObject.__cacheBitmapData3
+				])
+				{
+					if (old != null) old.dispose();
+				}
+				displayObject.__cacheBitmapData = null;
+				displayObject.__cacheBitmapData2 = null;
+				displayObject.__cacheBitmapData3 = null;
+				displayObject.__cacheBitmapRenderer = null;
+			}
+			displayObject.__cacheBitmapRendererType = renderer.__type;
 
 			// Ensure that cached bitmap is updated after changes to scrollRect
 			if (!needRender)
@@ -626,7 +648,6 @@ class DisplayObjectRenderer extends EventDispatcher
 
 				filterWidth = rect.width > 0 ? Math.ceil((rect.width + 1) * pixelRatio) : 0;
 				filterHeight = rect.height > 0 ? Math.ceil((rect.height + 1) * pixelRatio) : 0;
-
 
 				// PixelRatio is adjusting for HDPI screns with fractional scaling. (1.5x, 1.25x etc)
 				offsetX = (rect.x > 0 ? Math.ceil(rect.x * pixelRatio) : Math.floor(rect.x * pixelRatio)) / pixelRatio;
@@ -690,6 +711,10 @@ class DisplayObjectRenderer extends EventDispatcher
 				else
 				{
 					ColorTransform.__pool.release(colorTransform);
+					if (updateTransform || needRender)
+					{
+						Rectangle.__pool.release(rect);
+					}
 
 					displayObject.__cacheBitmap = null;
 					displayObject.__cacheBitmapData = null;
@@ -804,6 +829,13 @@ class DisplayObjectRenderer extends EventDispatcher
 
 				displayObject.__cacheBitmapRenderer.__worldTransform.copyFrom(displayObject.__renderTransform);
 				displayObject.__cacheBitmapRenderer.__worldTransform.invert();
+				if (displayObject.__drawableType == TEXT_FIELD)
+				{
+					// the render transform of a text field includes the offset of its text bounds (set by SWF
+					// text), which the cache bounds include as content: the inverse must not cancel it
+					var textField:TextField = cast displayObject;
+					displayObject.__cacheBitmapRenderer.__worldTransform.translate(textField.__offsetX, textField.__offsetY);
+				}
 				displayObject.__cacheBitmapRenderer.__worldTransform.concat(displayObject.__cacheBitmapMatrix);
 				displayObject.__cacheBitmapRenderer.__worldTransform.tx -= offsetX;
 				displayObject.__cacheBitmapRenderer.__worldTransform.ty -= offsetY;
@@ -811,7 +843,11 @@ class DisplayObjectRenderer extends EventDispatcher
 
 				displayObject.__cacheBitmapRenderer.__pixelRatio = pixelRatio;
 
-				displayObject.__cacheBitmapRenderer.__worldColorTransform.__copyFrom(colorTransform);
+				// the parts are drawn without the object's whole colour, its holders' included: that
+				// colour (relative to this renderer) goes over the finished picture, after the filters.
+				// Cancelling only the relative colour left a holder's colour in the parts, and the
+				// holder's own picture then applied it a second time.
+				displayObject.__cacheBitmapRenderer.__worldColorTransform.__copyFrom(displayObject.__worldColorTransform);
 				displayObject.__cacheBitmapRenderer.__worldColorTransform.__invert();
 
 				displayObject.__isCacheBitmapRender = true;
@@ -1108,6 +1144,18 @@ class DisplayObjectRenderer extends EventDispatcher
 			if (updateTransform || needRender)
 			{
 				Rectangle.__pool.release(rect);
+			}
+
+			// a picture the OpenGL renderer made holds the parts without the object's colour (its
+			// renderer cancels it, see applyColorTransform): the colour is applied when the picture is
+			// drawn, over the whole of it, after the filters. A software picture has it in its pixels.
+			if (displayObject.__cacheBitmapRenderer != null && displayObject.__cacheBitmapRenderer.__type == OPENGL)
+			{
+				displayObject.__cacheBitmap.__worldColorTransform.__copyFrom(displayObject.__worldColorTransform);
+			}
+			else
+			{
+				displayObject.__cacheBitmap.__worldColorTransform.__identity();
 			}
 
 			updated = updateTransform;

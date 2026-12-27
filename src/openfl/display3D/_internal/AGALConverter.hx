@@ -51,7 +51,9 @@ class AGALConverter
 		return Int64.make(high, low);
 	}
 
-	public static function convertToGLSL(agal:ByteArray, samplerState:Array<SamplerState>):String
+	// With 'separateAlphaTextures', samplers flagged "dxt5" also read an optional alpha texture
+	// (for ETC1, which has no alpha channel), from an extra sampler '<name>_alpha'.
+	public static function convertToGLSL(agal:ByteArray, samplerState:Array<SamplerState>, separateAlphaTextures:Bool = true):String
 	{
 		agal.position = 0;
 		agal.endian = Endian.LITTLE_ENDIAN;
@@ -270,7 +272,10 @@ class AGALConverter
 
 					var existingUsage = map.getRegisterUsage(sr2);
 
-					if (existingUsage != RegisterUsage.VECTOR_4 && existingUsage != RegisterUsage.VECTOR_4_ARRAY)
+					// only a constant can be declared as a matrix: other registers are vec4s declared elsewhere
+					if (sr2.type == RegisterType.CONSTANT
+						&& existingUsage != RegisterUsage.VECTOR_4
+						&& existingUsage != RegisterUsage.VECTOR_4_ARRAY)
 					{
 						sb.add(dr.toGLSL() + " = " + sr1.toGLSL() + " * mat3(" + sr2.toGLSL(false) + "); // m33");
 						map.addDR(dr, RegisterUsage.VECTOR_4);
@@ -301,7 +306,10 @@ class AGALConverter
 
 					var existingUsage = map.getRegisterUsage(sr2);
 
-					if (existingUsage != RegisterUsage.VECTOR_4 && existingUsage != RegisterUsage.VECTOR_4_ARRAY)
+					// only a constant can be declared as a matrix: other registers are vec4s declared elsewhere
+					if (sr2.type == RegisterType.CONSTANT
+						&& existingUsage != RegisterUsage.VECTOR_4
+						&& existingUsage != RegisterUsage.VECTOR_4_ARRAY)
 					{
 						sb.add(dr.toGLSL() + " = " + sr1.toGLSL() + " * " + sr2.toGLSL(false) + "; // m44");
 						map.addDR(dr, RegisterUsage.VECTOR_4);
@@ -336,7 +344,10 @@ class AGALConverter
 
 					var existingUsage = map.getRegisterUsage(sr2);
 
-					if (existingUsage != RegisterUsage.VECTOR_4 && existingUsage != RegisterUsage.VECTOR_4_ARRAY)
+					// only a constant can be declared as a matrix: other registers are vec4s declared elsewhere
+					if (sr2.type == RegisterType.CONSTANT
+						&& existingUsage != RegisterUsage.VECTOR_4
+						&& existingUsage != RegisterUsage.VECTOR_4_ARRAY)
 					{
 						sb.add(dr.toGLSL() + " = " + sr1.toGLSL() + " * " + sr2.toGLSL(false) + "; // m34");
 						map.addDR(dr, RegisterUsage.VECTOR_4);
@@ -457,7 +468,7 @@ class AGALConverter
 					{
 						case 0: // 2d texture
 
-							if (sampler.t == 2)
+							if (sampler.t == 2 && separateAlphaTextures)
 							{ // dxt5, sampler alpha
 
 								sr1.sourceMask = 0x3;
@@ -478,7 +489,7 @@ class AGALConverter
 
 						case 1: // cube texture
 
-							if (sampler.t == 2)
+							if (sampler.t == 2 && separateAlphaTextures)
 							{ // dxt5, sampler alpha
 
 								sr1.sourceMask = 0x7;
@@ -962,8 +973,6 @@ private class SamplerRegister
 		var filter:Context3DTextureFilter;
 		var mipfilter:Context3DMipFilter;
 
-		// TODO: anisotropic support?
-
 		// translate texture filter
 		switch (f)
 		{
@@ -971,6 +980,14 @@ private class SamplerRegister
 				filter = NEAREST;
 			case 1:
 				filter = LINEAR;
+			case 2:
+				filter = ANISOTROPIC2X;
+			case 3:
+				filter = ANISOTROPIC4X;
+			case 4:
+				filter = ANISOTROPIC8X;
+			case 5:
+				filter = ANISOTROPIC16X;
 			default:
 				throw new IllegalOperationError();
 		}

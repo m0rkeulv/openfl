@@ -314,7 +314,10 @@ import lime._internal.graphics.ImageDataUtil; // TODO
 		var shadowOffsetX = __exactOffsetX() * __renderScale;
 		var shadowOffsetY = __exactOffsetY() * __renderScale;
 
-		var fxR = new Array<Float>(), fxG = new Array<Float>(), fxB = new Array<Float>(), fxA = new Array<Float>();
+		var fxR = new Array<Float>(),
+			fxG = new Array<Float>(),
+			fxB = new Array<Float>(),
+			fxA = new Array<Float>();
 		for (y in 0...height)
 		{
 			for (x in 0...width)
@@ -333,8 +336,8 @@ import lime._internal.graphics.ImageDataUtil; // TODO
 		}
 
 		// hideObject drops the object just like knockout does
-		return BitmapFilter.__compositeEffect(bitmapData, sourceBitmapData, sourceRect, destPoint, fxR, fxG, fxB, fxA, __inner ? INNER : OUTER,
-			__knockout || __hideObject);
+		return BitmapFilter.__compositeEffect(bitmapData, sourceBitmapData, sourceRect, destPoint, fxR, fxG, fxB, fxA, __inner ? INNER : OUTER, __knockout
+			|| __hideObject);
 	}
 
 	@:noCompletion private override function __initShader(renderer:DisplayObjectRenderer, pass:Int, sourceBitmapData:BitmapData):Shader
@@ -405,8 +408,11 @@ import lime._internal.graphics.ImageDataUtil; // TODO
 
 	// The shadow is drawn at the exact (fractional) offset.
 	// only the filter rect uses the floored __offsetX / __offsetY.
-	@:noCompletion private inline function __exactOffsetX():Float return __distance * Math.cos(__angle * Math.PI / 180);
-	@:noCompletion private inline function __exactOffsetY():Float return __distance * Math.sin(__angle * Math.PI / 180);
+	@:noCompletion private inline function __exactOffsetX():Float
+		return __distance * Math.cos(__angle * Math.PI / 180);
+
+	@:noCompletion private inline function __exactOffsetY():Float
+		return __distance * Math.sin(__angle * Math.PI / 180);
 
 	@:noCompletion private function __updateSize():Void
 	{

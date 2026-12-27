@@ -77,7 +77,8 @@ import lime._internal.graphics.ImageDataUtil; // TODO
 	// it also seems like based on measurements that Flash do some operations or logic based on 1/4 pixels.
 	// so in order to get the best approximation to Flash we do have to use some magic numbers in the methods below
 	@:noCompletion private static var __growthByQuality:Array<Float> = [
-		for (twentieths in [0, 10, 21, 27, 31, 35, 38, 40, 42, 44, 46, 50, 60, 60, 70, 70]) twentieths / 20
+		for (twentieths in [0, 10, 21, 27, 31, 35, 38, 40, 42, 44, 46, 50, 60, 60, 70, 70])
+			twentieths / 20
 	];
 
 	// the reach in pixels (step 1); quality below 1 is treated as 1 and above 15 as 15
@@ -100,7 +101,6 @@ import lime._internal.graphics.ImageDataUtil; // TODO
 	{
 		return Math.floor(__reach(blur, quality) + 0.75);
 	}
-
 
 	/**
 		The amount of horizontal blur. Valid values are from 0 to 255(floating

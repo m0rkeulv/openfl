@@ -3,6 +3,7 @@ package openfl.display;
 #if !flash
 import openfl.display._internal.IBitmapDrawableType;
 import openfl.display._internal.PerlinNoise;
+import openfl.display._internal.Scale9GridCut;
 import openfl.display3D._internal.GLFramebuffer;
 import openfl.display3D._internal.GLRenderbuffer;
 import openfl.display3D.textures.TextureBase;
@@ -27,7 +28,6 @@ import openfl.Lib;
 import openfl.Vector;
 #if lime
 import lime._internal.graphics.ImageCanvasUtil; // TODO
-import lime.app.Application;
 import lime.graphics.cairo.CairoImageSurface;
 import lime.graphics.cairo.CairoSurface;
 import lime.graphics.cairo.Cairo;
@@ -126,6 +126,7 @@ import openfl.display._internal.stats.DrawCallContext;
 @:access(openfl.display.DisplayObjectShader)
 @:access(openfl.display.Graphics)
 @:access(openfl.display.Shader)
+@:access(openfl.display.Stage)
 @:access(openfl.filters.BitmapFilter)
 @:access(openfl.geom.ColorTransform)
 @:access(openfl.geom.Matrix)
@@ -140,6 +141,23 @@ class BitmapData implements IBitmapDrawable
 	@:noCompletion private static var __textureInternalFormat:Int;
 	#if lime
 	@:noCompletion private static var __tempVector:Vector2 = new Vector2();
+
+	/**
+		Another renderer for `draw()` (and so `drawWithQuality()`): called with the target and
+		the arguments of the call before OpenFL draws, it returns true when it has drawn and
+		OpenFL draws nothing. Unset (null) by default; the Rust renderer's with -Dopenfl_rr.
+	**/
+	@:noCompletion public static var __drawHook:BitmapData->IBitmapDrawable->Matrix->ColorTransform->BlendMode->Rectangle->Bool->Bool = #if (openfl_rr
+		&& (hl || cpp)) openfl.display._internal.RRBridge.drawInto #else null #end;
+
+	/**
+		Another renderer for `applyFilter()`: called with the target and the arguments of the
+		call, it returns true when it has applied the filter and OpenFL does nothing. Unset (null)
+		by default; the Rust renderer's with -Dopenfl_rr.
+	**/
+	@:noCompletion public static var __applyFilterHook:BitmapData->BitmapData->Rectangle->Point->BitmapFilter->
+		Bool = #if (openfl_rr && (hl || cpp)) openfl.display._internal.RRBridge.applyFilter #else null #end;
+
 	@:noCompletion private static var __fillRectRectangle:Rectangle = new Rectangle();
 	#end
 
@@ -207,6 +225,8 @@ class BitmapData implements IBitmapDrawable
 	@:noCompletion private var __isMask:Bool;
 	@:noCompletion private var __isValid:Bool;
 	@:noCompletion private var __mask:DisplayObject;
+	@:noCompletion private var __otherTextures:Array<TextureBase>;
+	@:noCompletion private var __otherTextureVersions:Array<Int>;
 	@:noCompletion private var __renderable:Bool;
 	@:noCompletion private var __renderTransform:Matrix;
 	@:noCompletion private var __scrollRect:Rectangle;
@@ -357,6 +377,8 @@ class BitmapData implements IBitmapDrawable
 	public function applyFilter(sourceBitmapData:BitmapData, sourceRect:Rectangle, destPoint:Point, filter:BitmapFilter):Void
 	{
 		if (!readable || sourceBitmapData == null || !sourceBitmapData.readable) return;
+
+		if (__applyFilterHook != null && __applyFilterHook(this, sourceBitmapData, sourceRect, destPoint, filter)) return;
 
 		// TODO: Ways to optimize this?
 
@@ -747,7 +769,7 @@ class BitmapData implements IBitmapDrawable
 	**/
 	public function dispose():Void
 	{
-		#if (js && html5)
+		#if (js && html5 && lime)
 		// if this BitmapData was created with Assets.getBitmapData(), then
 		// don't destroy the underlying image buffer.
 		// on html5, images are loaded asynchronously, and cloning is too
@@ -789,6 +811,8 @@ class BitmapData implements IBitmapDrawable
 		__framebufferContext = null;
 		__texture = null;
 		__textureContext = null;
+		__otherTextures = null;
+		__otherTextureVersions = null;
 
 		// if (__texture != null) {
 		//
@@ -910,6 +934,8 @@ class BitmapData implements IBitmapDrawable
 	{
 		if (source == null) return;
 
+		if (__drawHook != null && __drawHook(this, source, matrix, colorTransform, blendMode, clipRect, smoothing)) return;
+
 		var wasVisible = true;
 		var sourceAsDisplayObject:DisplayObject = null;
 		if (#if (haxe_ver >= 4.2) Std.isOfType #else Std.is #end (source, DisplayObject))
@@ -926,17 +952,39 @@ class BitmapData implements IBitmapDrawable
 
 		var transform = Matrix.__pool.get();
 
-		transform.copyFrom(source.__renderTransform);
-		transform.invert();
+		// a clipping layer of the parent's timeline belongs to the parent, which is not drawn: in Flash
+		// it is not the source's mask, and is not applied (a mask set on the source is)
+		var clippingLayer:DisplayObject = null;
+		var drawnBefore:DisplayObject = null;
+
+		if (sourceAsDisplayObject != null)
+		{
+			if (sourceAsDisplayObject.__hasClippingLayer)
+			{
+				clippingLayer = sourceAsDisplayObject.__mask;
+				sourceAsDisplayObject.__mask = null;
+			}
+
+			// As in Flash, draw a display object in its own space: from an identity transform, its
+			// children relative to it, rather than through the inverse of its render transform. That
+			// product does not cancel exactly, and moved anti-aliased edges with the object's position.
+			// The identity keeps what is part of the content: a scrollRect, a text field's text offset.
+			__updateTransformsInOwnSpace(sourceAsDisplayObject);
+			transform.identity();
+
+			// (a grid of its parent is not part of it either; a draw inside this one gives it back)
+			drawnBefore = Scale9GridCut.drawnAlone;
+			Scale9GridCut.drawnAlone = sourceAsDisplayObject;
+		}
+		else
+		{
+			transform.copyFrom(source.__renderTransform);
+			transform.invert();
+		}
 
 		if (matrix != null)
 		{
 			transform.concat(matrix);
-		}
-
-		if (sourceAsDisplayObject != null && sourceAsDisplayObject.__scrollRect != null)
-		{
-			transform.translate(-sourceAsDisplayObject.__scrollRect.x, -sourceAsDisplayObject.__scrollRect.y);
 		}
 
 		var clipMatrix:Matrix = null;
@@ -954,10 +1002,14 @@ class BitmapData implements IBitmapDrawable
 
 		if (!readable && Lib.current.stage.context3D != null)
 		{
+			// The texture is drawn with the context it was made in, which another window's
+			// render may have replaced as the current one
+			var context3D = __texture != null ? __texture.__context : Lib.current.stage.context3D;
+			var contextStage = context3D.__stage.__beginContext();
+
 			if (__textureContext == null)
 			{
-				// TODO: Some way to select current GL context for renderer?
-				__textureContext = Application.current.window.context;
+				__textureContext = context3D.__context;
 			}
 
 			if (colorTransform != null)
@@ -965,9 +1017,9 @@ class BitmapData implements IBitmapDrawable
 				_colorTransform.__combine(colorTransform);
 			}
 
-			var renderer = new OpenGLRenderer(Lib.current.stage.context3D, this);
+			var renderer = new OpenGLRenderer(context3D, this);
 			renderer.__allowSmoothing = smoothing;
-			renderer.__pixelRatio = #if openfl_disable_hdpi 1 #else Lib.current.stage.window.scale #end;
+			renderer.__pixelRatio = #if openfl_disable_hdpi 1 #else context3D.__stage.window.scale #end;
 			renderer.__overrideBlendMode = blendMode;
 			renderer.__transparent = transparent;
 
@@ -989,6 +1041,9 @@ class BitmapData implements IBitmapDrawable
 				renderer.__popMaskRect();
 				Matrix.__pool.release(clipMatrix);
 			}
+
+			__dropOtherTextures();
+			Stage.__endContext(contextStage);
 		}
 		else
 		{
@@ -998,7 +1053,15 @@ class BitmapData implements IBitmapDrawable
 				var bounds = Rectangle.__pool.get();
 				var boundsMatrix = Matrix.__pool.get();
 
-				source.__getBounds(bounds, boundsMatrix);
+				if (source.__drawableType == BITMAP_DATA)
+				{
+					source.__getBounds(bounds, boundsMatrix);
+				}
+				else
+				{
+					// all that is drawn, a stroke past the bounds included
+					(cast source : DisplayObject).__getRenderBounds(bounds, boundsMatrix);
+				}
 
 				var width:Int = Math.ceil(bounds.width);
 				var height:Int = Math.ceil(bounds.height);
@@ -1023,7 +1086,9 @@ class BitmapData implements IBitmapDrawable
 			}
 
 			#if (js && html5)
+			#if lime
 			ImageCanvasUtil.convertToCanvas(image);
+			#end
 			var renderer = new CanvasRenderer(image.buffer.__srcContext);
 			#else
 			var renderer = new CairoRenderer(new Cairo(getSurface()));
@@ -1060,9 +1125,42 @@ class BitmapData implements IBitmapDrawable
 
 		Matrix.__pool.release(transform);
 
+		if (sourceAsDisplayObject != null)
+		{
+			Scale9GridCut.drawnAlone = drawnBefore;
+
+			// back to its clipping layer and the transforms of its place in the display list
+			if (clippingLayer != null)
+			{
+				sourceAsDisplayObject.__mask = clippingLayer;
+			}
+			sourceAsDisplayObject.__update(false, true);
+		}
+
 		if (sourceAsDisplayObject != null && !wasVisible)
 		{
 			sourceAsDisplayObject.visible = false;
+		}
+	}
+
+	@:noCompletion private static function __updateTransformsInOwnSpace(displayObject:DisplayObject):Void
+	{
+		var identity = Matrix.__pool.get();
+		identity.identity();
+		displayObject.__updateTransforms(identity);
+		Matrix.__pool.release(identity);
+
+		// its own scale does not apply either, so a source scaled to 0 is drawn
+		var renderParent = displayObject.__renderParent != null ? displayObject.__renderParent : displayObject.parent;
+		if (displayObject.__isMask && renderParent == null) renderParent = displayObject.__maskTarget;
+		displayObject.__renderable = (displayObject.__visible && !displayObject.__isMask && (renderParent == null || !renderParent.__isMask));
+
+		if (displayObject.__children != null)
+		{
+			for (child in displayObject.__children)
+			{
+				child.__update(false, true);
+			}
 		}
 	}
 
@@ -1327,12 +1425,16 @@ class BitmapData implements IBitmapDrawable
 	**/
 	public static function fromCanvas(canvas:CanvasElement, transparent:Bool = true):BitmapData
 	{
+		#if lime
 		if (canvas == null) return null;
 
 		var bitmapData = new BitmapData(0, 0, transparent, 0);
 		bitmapData.__fromImage(Image.fromCanvas(canvas));
 		bitmapData.image.transparent = transparent;
 		return bitmapData;
+		#else
+		return null;
+		#end
 	}
 	#end
 
@@ -2262,7 +2364,18 @@ class BitmapData implements IBitmapDrawable
 	{
 		if (!__isValid) return null;
 
-		if (__texture == null || __textureContext != context.__context)
+		if (image == null
+			&& __texture != null
+			&& __textureContext != context.__context
+			&& __indexOfOtherTexture(context.__context) == -1)
+		{
+			// With no image left to upload, as once a bitmap that is not readable has
+			// uploaded it, the texture made for another window is drawn, which works as
+			// Lime shares textures between windows
+			return __texture;
+		}
+
+		if ((__texture == null || __textureContext != context.__context) && !__swapTexture(context.__context))
 		{
 			__textureContext = context.__context;
 			__texture = context.createRectangleTexture(width, height, BGRA, false);
@@ -2408,6 +2521,10 @@ class BitmapData implements IBitmapDrawable
 			secondAlphaThreshold:Int = 1):Bool
 	{
 		if (!readable) return false;
+
+		// With a threshold of 0, fully transparent pixels don't hit. Programs pass it for "any pixel that is visible"
+		if (firstAlphaThreshold < 1) firstAlphaThreshold = 1;
+		if (secondAlphaThreshold < 1) secondAlphaThreshold = 1;
 
 		if ((secondObject is Bitmap))
 		{
@@ -3128,7 +3245,7 @@ class BitmapData implements IBitmapDrawable
 
 	@:noCompletion private function __applyAlpha(alpha:ByteArray):Void
 	{
-		#if (js && html5)
+		#if (js && html5 && lime)
 		ImageCanvasUtil.convertToCanvas(image);
 		ImageCanvasUtil.createImageData(image);
 		#end
@@ -3217,13 +3334,11 @@ class BitmapData implements IBitmapDrawable
 			color = 0;
 		}
 
-		if (allowFramebuffer
-			&& __texture != null
-			&& __texture.__glFramebuffer != null
-			&& Lib.current.stage.__renderer.__type == OPENGL)
+		if (allowFramebuffer && __texture != null && __texture.__glFramebuffer != null)
 		{
-			var renderer:OpenGLRenderer = cast Lib.current.stage.__renderer;
-			var context = renderer.__context3D;
+			// The framebuffer belongs to the context the texture was made in
+			var context = __texture.__context;
+			var contextStage = context.__stage.__beginContext();
 			var color:ARGB = (color : ARGB);
 			var useScissor = !this.rect.equals(rect);
 
@@ -3268,6 +3383,9 @@ class BitmapData implements IBitmapDrawable
 			{
 				context.setRenderToBackBuffer();
 			}
+
+			__dropOtherTextures();
+			Stage.__endContext(contextStage);
 		}
 		else if (readable)
 		{
@@ -3457,9 +3575,64 @@ class BitmapData implements IBitmapDrawable
 
 	@:noCompletion private function __sync():Void
 	{
-		#if (js && html5)
+		#if (js && html5 && lime)
 		ImageCanvasUtil.sync(image, false);
 		#end
+	}
+
+	@:noCompletion private function __dropOtherTextures():Void
+	{
+		// Drawn on the GPU, only the current texture holds the bitmap now, and other
+		// windows draw it too once there is no image to upload
+		if (image == null)
+		{
+			__otherTextures = null;
+			__otherTextureVersions = null;
+		}
+	}
+
+	@:noCompletion private function __indexOfOtherTexture(context:#if lime RenderContext #else Dynamic #end):Int
+	{
+		if (__otherTextures != null)
+		{
+			for (i in 0...__otherTextures.length)
+			{
+				if (__otherTextures[i].__context.__context == context) return i;
+			}
+		}
+
+		return -1;
+	}
+
+	@:noCompletion private function __swapTexture(context:#if lime RenderContext #else Dynamic #end):Bool
+	{
+		// A bitmap drawn in more than one window keeps a texture for each window's context,
+		// rather than making and uploading a new one each time it changes windows
+		var index = __indexOfOtherTexture(context);
+
+		if (__texture != null)
+		{
+			if (__otherTextures == null)
+			{
+				__otherTextures = [];
+				__otherTextureVersions = [];
+			}
+
+			__otherTextures.push(__texture);
+			__otherTextureVersions.push(__textureVersion);
+		}
+
+		if (index == -1)
+		{
+			return false;
+		}
+
+		__texture = __otherTextures[index];
+		__textureVersion = __otherTextureVersions[index];
+		__textureContext = context;
+		__otherTextures.splice(index, 1);
+		__otherTextureVersions.splice(index, 1);
+		return true;
 	}
 
 	@:noCompletion private function __update(transformOnly:Bool, updateChildren:Bool):Void

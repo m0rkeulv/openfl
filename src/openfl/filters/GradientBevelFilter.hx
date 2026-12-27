@@ -50,8 +50,8 @@ import openfl.geom.Rectangle;
 	@:noCompletion private var __ramp:BitmapData;
 	@:noCompletion private var __rampDirty:Bool;
 
-	public function new(distance:Float = 4, angle:Float = 45, colors:Array<Int> = null, alphas:Array<Float> = null, ratios:Array<Int> = null,
-			blurX:Float = 4, blurY:Float = 4, strength:Float = 1, quality:Int = 1, type:BitmapFilterType = INNER, knockout:Bool = false)
+	public function new(distance:Float = 4, angle:Float = 45, colors:Array<Int> = null, alphas:Array<Float> = null, ratios:Array<Int> = null, blurX:Float = 4,
+			blurY:Float = 4, strength:Float = 1, quality:Int = 1, type:BitmapFilterType = INNER, knockout:Bool = false)
 	{
 		super();
 
@@ -98,7 +98,10 @@ import openfl.geom.Rectangle;
 		var offsetX = __distance * Math.cos(rad) * __renderScale;
 		var offsetY = __distance * Math.sin(rad) * __renderScale;
 
-		var fxR = new Array<Float>(), fxG = new Array<Float>(), fxB = new Array<Float>(), fxA = new Array<Float>();
+		var fxR = new Array<Float>(),
+			fxG = new Array<Float>(),
+			fxB = new Array<Float>(),
+			fxA = new Array<Float>();
 		for (y in 0...height)
 		{
 			for (x in 0...width)
@@ -179,7 +182,8 @@ import openfl.geom.Rectangle;
 		for (index in 0...256)
 		{
 			// advance to the stop pair whose ratio range contains `index`
-			while (stop < stopCount - 1 && __ratios[stop + 1] < index) stop++;
+			while (stop < stopCount - 1 && __ratios[stop + 1] < index)
+				stop++;
 
 			var colorLo = __colors[stop];
 			var alphaLo = __alphas[stop];
@@ -245,91 +249,144 @@ import openfl.geom.Rectangle;
 	}
 
 	// Getters / setters
-	@:noCompletion private function get_distance():Float return __distance;
+	@:noCompletion private function get_distance():Float
+		return __distance;
 
 	@:noCompletion private function set_distance(v:Float):Float
 	{
-		if (v != __distance) { __distance = v; __updateSize(); __renderDirty = true; }
+		if (v != __distance)
+		{
+			__distance = v;
+			__updateSize();
+			__renderDirty = true;
+		}
 		return v;
 	}
 
-	@:noCompletion private function get_angle():Float return __angle;
+	@:noCompletion private function get_angle():Float
+		return __angle;
 
 	@:noCompletion private function set_angle(v:Float):Float
 	{
-		if (v != __angle) { __angle = v; __renderDirty = true; }
+		if (v != __angle)
+		{
+			__angle = v;
+			__renderDirty = true;
+		}
 		return v;
 	}
 
-	@:noCompletion private function get_colors():Array<Int> return __colors;
+	@:noCompletion private function get_colors():Array<Int>
+		return __colors;
 
 	@:noCompletion private function set_colors(v:Array<Int>):Array<Int>
 	{
-		__colors = v; __rampDirty = true; __renderDirty = true;
+		__colors = v;
+		__rampDirty = true;
+		__renderDirty = true;
 		return v;
 	}
 
-	@:noCompletion private function get_alphas():Array<Float> return __alphas;
+	@:noCompletion private function get_alphas():Array<Float>
+		return __alphas;
 
 	@:noCompletion private function set_alphas(v:Array<Float>):Array<Float>
 	{
-		__alphas = v; __rampDirty = true; __renderDirty = true;
+		__alphas = v;
+		__rampDirty = true;
+		__renderDirty = true;
 		return v;
 	}
 
-	@:noCompletion private function get_ratios():Array<Int> return __ratios;
+	@:noCompletion private function get_ratios():Array<Int>
+		return __ratios;
 
 	@:noCompletion private function set_ratios(v:Array<Int>):Array<Int>
 	{
-		__ratios = v; __rampDirty = true; __renderDirty = true;
+		__ratios = v;
+		__rampDirty = true;
+		__renderDirty = true;
 		return v;
 	}
 
-	@:noCompletion private function get_blurX():Float return __blurX;
+	@:noCompletion private function get_blurX():Float
+		return __blurX;
 
 	@:noCompletion private function set_blurX(v:Float):Float
 	{
-		if (v != __blurX) { __blurX = v; __updateSize(); __renderDirty = true; }
+		if (v != __blurX)
+		{
+			__blurX = v;
+			__updateSize();
+			__renderDirty = true;
+		}
 		return v;
 	}
 
-	@:noCompletion private function get_blurY():Float return __blurY;
+	@:noCompletion private function get_blurY():Float
+		return __blurY;
 
 	@:noCompletion private function set_blurY(v:Float):Float
 	{
-		if (v != __blurY) { __blurY = v; __updateSize(); __renderDirty = true; }
+		if (v != __blurY)
+		{
+			__blurY = v;
+			__updateSize();
+			__renderDirty = true;
+		}
 		return v;
 	}
 
-	@:noCompletion private function get_strength():Float return __strength;
+	@:noCompletion private function get_strength():Float
+		return __strength;
 
 	@:noCompletion private function set_strength(v:Float):Float
 	{
-		if (v != __strength) { __strength = v; __renderDirty = true; }
+		if (v != __strength)
+		{
+			__strength = v;
+			__renderDirty = true;
+		}
 		return v;
 	}
 
-	@:noCompletion private function get_quality():Int return __quality;
+	@:noCompletion private function get_quality():Int
+		return __quality;
 
 	@:noCompletion private function set_quality(v:Int):Int
 	{
-		if (v != __quality) { __quality = v; __updateSize(); __renderDirty = true; }
+		if (v != __quality)
+		{
+			__quality = v;
+			__updateSize();
+			__renderDirty = true;
+		}
 		return v;
 	}
 
-	@:noCompletion private function get_type():BitmapFilterType return __type;
+	@:noCompletion private function get_type():BitmapFilterType
+		return __type;
 
 	@:noCompletion private function set_type(v:BitmapFilterType):BitmapFilterType
 	{
-		if (v != __type) { __type = v; __renderDirty = true; }
+		if (v != __type)
+		{
+			__type = v;
+			__renderDirty = true;
+		}
 		return v;
 	}
 
-	@:noCompletion private function get_knockout():Bool return __knockout;
+	@:noCompletion private function get_knockout():Bool
+		return __knockout;
 
 	@:noCompletion private function set_knockout(v:Bool):Bool
 	{
-		if (v != __knockout) { __knockout = v; __renderDirty = true; }
+		if (v != __knockout)
+		{
+			__knockout = v;
+			__renderDirty = true;
+		}
 		return v;
 	}
 }
@@ -374,7 +431,6 @@ private class GradientBevelShader extends BitmapFilterShader
 				else gl_FragColor = dest - dest * glow.a + glow;
 			}
 		}")
-
 	@:glVertexSource("attribute vec4 openfl_Position;
 		attribute vec2 openfl_TextureCoord;
 		uniform mat4 openfl_Matrix;

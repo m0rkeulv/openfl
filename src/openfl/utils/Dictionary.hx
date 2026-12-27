@@ -7,6 +7,9 @@ import haxe.ds.IntMap;
 import haxe.ds.ObjectMap;
 import haxe.ds.EnumValueMap;
 import haxe.Constraints.IMap;
+#if cpp
+import haxe.ds.WeakMap;
+#end
 
 /**
 	The Dictionary class lets you create a dynamic collection of properties,
@@ -48,7 +51,8 @@ abstract Dictionary<K, V>(IMap<K, V>)
 						references on object keys. If the only reference to an
 						object is in the specified Dictionary object, the key
 						is eligible for garbage collection and is removed from
-						the table when the object is collected.
+						the table when the object is collected. The references
+						are weak on Flash and on C++, and strong elsewhere.
 	**/
 	public function new(weakKeys:Bool = false);
 
@@ -156,6 +160,16 @@ abstract Dictionary<K, V>(IMap<K, V>)
 		return new EnumValueMap<K, V>();
 	}
 
+	// not in the documentation, which joins the targets and needs the same conversions on all of them
+	#if (cpp && !doc_gen)
+	@:to private static function toObjectOrWeakMap<K:{}, V>(t:IMap<K, V>, weakKeys:Bool):IMap<K, V>
+	{
+		if (weakKeys) return cast new UtilsObjectMap<Object, V>(true);
+		return new ObjectMap<K, V>();
+	}
+	#end
+
+	// On C++, the one above makes the map, and this lets a Dictionary without weak keys go where an ObjectMap is asked for
 	@:to private static function toObjectMap<K:{}, V>(t:IMap<K, V>, weakKeys:Bool):ObjectMap<K, V>
 	{
 		return new ObjectMap<K, V>();
@@ -163,7 +177,7 @@ abstract Dictionary<K, V>(IMap<K, V>)
 
 	@:to private static function toUtilsObjectMap<K:Object, V>(t:IMap<K, V>, weakKeys:Bool):UtilsObjectMap<K, V>
 	{
-		return new UtilsObjectMap<K, V>();
+		return new UtilsObjectMap<K, V>(weakKeys);
 	}
 
 	@:to private static function toClassMap<K:Class<Dynamic>, V>(t:IMap<K, V>, weakKeys:Bool):ClassMap<K, V>
@@ -490,15 +504,39 @@ abstract Dictionary<K, V>(IMap<K, V>)
 @:dox(hide) private class UtilsObjectMap<K:Object, V> implements IMap<K, V>
 {
 	@:noCompletion private var map:ObjectMap<{}, V>;
+	#if cpp
+	// What a dictionary with weak keys holds its object keys in. Its other keys stay in map
+	@:noCompletion private var weakMap:WeakMap<{}, V>;
+	#end
 
-	public function new():Void
+	public function new(weakKeys:Bool = false):Void
 	{
 		map = new ObjectMap<{}, V>();
+
+		#if cpp
+		if (weakKeys) weakMap = new WeakMap<{}, V>();
+		#end
 	}
+
+	#if cpp
+	// A function or a value becomes another object each time it is passed as a key, one that
+	// nothing else holds: held weakly, it would go at the next collection. So would a class,
+	// which the garbage collector doesn't mark, as it is never collected
+	@:noCompletion private static inline function __isHeldWeakly(key:Dynamic):Bool
+	{
+		return Reflect.isObject(key)
+			&& !#if (haxe_ver >= 4.2) Std.isOfType #else Std.is #end (key, String)
+			&& !#if (haxe_ver >= 4.2) Std.isOfType #else Std.is #end (key, Class);
+	}
+	#end
 
 	#if haxe4
 	public function clear():Void
 	{
+		#if cpp
+		if (weakMap != null) weakMap.clear();
+		#end
+
 		map.clear();
 	}
 	#end
@@ -506,7 +544,7 @@ abstract Dictionary<K, V>(IMap<K, V>)
 	#if haxe4
 	public function copy():UtilsObjectMap<K, V>
 	{
-		var copied = new UtilsObjectMap<K, V>();
+		var copied = new UtilsObjectMap<K, V>(#if cpp weakMap != null #end);
 		for (key in keys())
 			copied.set(key, get(key));
 		return copied;
@@ -515,18 +553,30 @@ abstract Dictionary<K, V>(IMap<K, V>)
 
 	public function exists(key:K):Bool
 	{
+		#if cpp
+		if (weakMap != null && __isHeldWeakly(key)) return weakMap.exists(cast key);
+		#end
+
 		return map.exists(cast key);
 	}
 
 	#if (haxe5 && haxe != "5.0.0-preview.1")
 	public function size():Int
 	{
+		#if cpp
+		if (weakMap != null) return map.size() + weakMap.size();
+		#end
+
 		return map.size();
 	}
 	#end
 
 	public function get(key:K):Null<V>
 	{
+		#if cpp
+		if (weakMap != null && __isHeldWeakly(key)) return weakMap.get(cast key);
+		#end
+
 		return map.get(cast key);
 	}
 
@@ -539,90 +589,280 @@ abstract Dictionary<K, V>(IMap<K, V>)
 
 	public function keys():Iterator<K>
 	{
+		#if cpp
+		if (weakMap != null) return cast new UtilsObjectMapIterator<{}>(map.keys(), weakMap.keys());
+		#end
+
 		return cast map.keys();
 	}
 
 	public function iterator():Iterator<V>
 	{
+		#if cpp
+		if (weakMap != null) return new UtilsObjectMapIterator<V>(map.iterator(), weakMap.iterator());
+		#end
+
 		return cast map.iterator();
 	}
 
 	public function remove(key:K):Bool
 	{
+		#if cpp
+		if (weakMap != null && __isHeldWeakly(key)) return weakMap.remove(cast key);
+		#end
+
 		return map.remove(cast key);
 	}
 
 	public function set(key:K, value:V):Void
 	{
+		#if cpp
+		if (weakMap != null && __isHeldWeakly(key))
+		{
+			weakMap.set(cast key, value);
+			return;
+		}
+		#end
+
 		map.set(cast key, value);
 	}
 
 	public function toString():String
 	{
+		#if cpp
+		if (weakMap != null)
+		{
+			var entries = [];
+			for (key in keys())
+				entries.push(Std.string(key) + " => " + Std.string(get(key)));
+			return "[" + entries.join(", ") + "]";
+		}
+		#end
+
 		return map.toString();
 	}
 }
+
+#if cpp
+// The keys or the values of the two maps of a dictionary with weak keys, one after the other
+@SuppressWarnings("checkstyle:FieldDocComment")
+@:dox(hide) private class UtilsObjectMapIterator<T>
+{
+	@:noCompletion private var first:Iterator<T>;
+	@:noCompletion private var second:Iterator<T>;
+
+	public function new(first:Iterator<T>, second:Iterator<T>)
+	{
+		this.first = first;
+		this.second = second;
+	}
+
+	public function hasNext():Bool
+	{
+		return first.hasNext() || second.hasNext();
+	}
+
+	public function next():T
+	{
+		return first.hasNext() ? first.next() : second.next();
+	}
+}
+#end
 #else
 @SuppressWarnings("checkstyle:FieldDocComment")
-abstract Dictionary<K, V>(Dynamic)
+abstract Dictionary<K, V>(DictionaryData<K, V>)
 {
 	public function new(weakKeys:Bool = false)
 	{
-		this = {};
+		this = new DictionaryData();
 	}
 
 	public inline function exists(key:K):Bool
 	{
-		return Reflect.hasField(this, cast key);
+		return this.exists(key);
 	}
 
 	@:arrayAccess public inline function get(key:K):V
 	{
-		return Reflect.field(this, cast key);
+		return this.get(key);
 	}
 
 	#if haxe4
 	@:runtime public inline function keyValueIterator():KeyValueIterator<K, V>
 	{
-		return new haxe.iterators.MapKeyValueIterator(this);
+		return this.keyValueIterator();
 	}
 	#end
 
 	public inline function remove(key:K):Bool
 	{
-		if (Reflect.hasField(this, cast key))
-		{
-			Reflect.deleteField(this, cast key);
-			return true;
-		}
-
-		return false;
+		return this.remove(key);
 	}
 
 	@:arrayAccess public inline function set(key:K, value:V):V
 	{
-		Reflect.setField(this, cast key, value);
+		this.set(key, value);
 		return value;
 	}
 
 	public inline function iterator():Iterator<K>
 	{
-		var fields = Reflect.fields(this);
-		if (fields != null) return cast fields.iterator();
-		return null;
+		return this.keys();
 	}
 
 	public inline function each():Iterator<V>
 	{
-		var values:Array<V> = [];
+		return this.iterator();
+	}
+}
 
-		for (field in Reflect.fields(this))
+@:meta(JSDynamicOverride(getMethod = "get", setMethod = "set", deleteMethod = "remove", inMethod = "exists"))
+@:meta(JSForInOverride(iteratorMethod = "keys", iteratorHasNextMethod = "hasNext", iteratorNextMethod = "next"))
+@:meta(JSForEachOverride(iteratorMethod = "iterator", iteratorHasNextMethod = "hasNext", iteratorNextMethod = "next"))
+@SuppressWarnings("checkstyle:FieldDocComment")
+@:noCompletion @:dox(hide) class DictionaryData<K, V> implements haxe.Constraints.IMap<K, V>
+{
+	#if haxe4
+	@:noCompletion private var jsMap:js.lib.Map<K, V>;
+	#else
+	@:noCompletion private var objectMap:ObjectMap<K, V>;
+	#end
+
+	public inline function new(weakKeys:Bool = false)
+	{
+		#if haxe4
+		jsMap = new js.lib.Map();
+		#else
+		objectMap = new ObjectMap();
+		#end
+	}
+
+	public inline function get(key:K):V
+	{
+		#if haxe4
+		return jsMap.get(key);
+		#else
+		return objectMap.get(key);
+		#end
+	}
+
+	public inline function set(key:K, value:V):Void
+	{
+		#if haxe4
+		jsMap.set(key, value);
+		#else
+		objectMap.set(key, value);
+		#end
+	}
+
+	public inline function exists(key:K):Bool
+	{
+		#if haxe4
+		return jsMap.has(key);
+		#else
+		return objectMap.exists(key);
+		#end
+	}
+
+	public inline function remove(key:K):Bool
+	{
+		#if haxe4
+		return jsMap.delete(key);
+		#else
+		return objectMap.remove(key);
+		#end
+	}
+
+	public inline function keys():Iterator<K>
+	{
+		#if haxe4
+		#if (haxe_ver >= 4.1)
+		return new js.lib.HaxeIterator(jsMap.keys());
+		#else
+		var a = [];
+		var jsIterator = jsMap.keys();
+		while (true)
 		{
-			var value:V = Reflect.field(this, field);
-			values.push(value);
+			var next = jsIterator.next();
+			if (next.done)
+			{
+				break;
+			}
+			a.push(next.value);
 		}
+		return a.iterator();
+		#end
+		#else
+		return objectMap.keys();
+		#end
+	}
 
-		return values.iterator();
+	public inline function iterator():Iterator<V>
+	{
+		#if haxe4
+		#if (haxe_ver >= 4.1)
+		return new js.lib.HaxeIterator(jsMap.values());
+		#else
+		var a = [];
+		var jsIterator = jsMap.values();
+		while (true)
+		{
+			var next = jsIterator.next();
+			if (next.done)
+			{
+				break;
+			}
+			a.push(next.value);
+		}
+		return a.iterator();
+		#end
+		#else
+		return objectMap.iterator(key);
+		#end
+	}
+
+	#if haxe4
+	public inline function keyValueIterator():KeyValueIterator<K, V>
+	{
+		return new haxe.iterators.MapKeyValueIterator(this);
+	}
+	#end
+
+	#if haxe4
+	public inline function clear():Void
+	{
+		#if haxe4
+		jsMap.clear();
+		#else
+		objectMap.clear();
+		#end
+	}
+	#end
+
+	#if haxe4
+	public inline function copy():DictionaryData<K, V>
+	{
+		var copied = new DictionaryData<K, V>();
+		for (key in keys())
+			copied.set(key, get(key));
+		return copied;
+	}
+	#end
+
+	public inline function toString():String
+	{
+		var s = new StringBuf();
+		s.add("[");
+		var it = keyValueIterator();
+		for (i in it)
+		{
+			s.add(Std.string(i.key));
+			s.add(" => ");
+			s.add(Std.string(i.value));
+			if (it.hasNext()) s.add(", ");
+		}
+		s.add("]");
+		return s.toString();
 	}
 }
 #end

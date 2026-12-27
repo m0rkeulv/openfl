@@ -99,7 +99,6 @@ class BitmapFilter
 		return null;
 	}
 
-
 	// Flash rounds a distance offset down
 	@:noCompletion private static inline function __offsetFloor(v:Float):Int
 	{
@@ -181,11 +180,13 @@ class BitmapFilter
 				for (i in 1...(n + 1))
 				{
 					if (horizontal) sum += __maskAt(src, width, height, x + i, y) + __maskAt(src, width, height, x - i, y);
-					else sum += __maskAt(src, width, height, x, y + i) + __maskAt(src, width, height, x, y - i);
+					else
+						sum += __maskAt(src, width, height, x, y + i) + __maskAt(src, width, height, x, y - i);
 				}
 
 				if (horizontal) sum += (__maskAt(src, width, height, x + edge, y) + __maskAt(src, width, height, x - edge, y)) * frac;
-				else sum += (__maskAt(src, width, height, x, y + edge) + __maskAt(src, width, height, x, y - edge)) * frac;
+				else
+					sum += (__maskAt(src, width, height, x, y + edge) + __maskAt(src, width, height, x, y - edge)) * frac;
 
 				dest[y * width + x] = Math.floor((sum / fullSize) * 255) / 255;
 			}
@@ -196,7 +197,6 @@ class BitmapFilter
 	{
 		return (x < 0 || x >= width || y < 0 || y >= height) ? 0.0 : mask[y * width + x];
 	}
-
 
 	@:noCompletion private static function __maskAtFrac(mask:Array<Float>, width:Int, height:Int, fx:Float, fy:Float):Float
 	{
@@ -216,7 +216,7 @@ class BitmapFilter
 		inner:    rgb = src.rgb * (1 - fx.a) + fx.rgb * src.a,  a = src.a
 		full:     src * (1 - fx.a) + fx
 		knockout: the src term is dropped (outer keeps `fx * (1 - src.a)`,
-		          inner keeps `fx * src.a`, full keeps `fx`)
+				  inner keeps `fx * src.a`, full keeps `fx`)
 	**/
 	@:noCompletion private static function __compositeEffect(dest:BitmapData, source:BitmapData, sourceRect:Rectangle, destPoint:Point, fxR:Array<Float>,
 			fxG:Array<Float>, fxB:Array<Float>, fxA:Array<Float>, type:BitmapFilterType, knockout:Bool):BitmapData
@@ -270,14 +270,23 @@ class BitmapFilter
 
 		for (i in 0...width * height)
 		{
-			var sourceR = srcR[i], sourceG = srcG[i], sourceB = srcB[i], sourceA = srcA[i];
-			var effectR = fxR[i], effectG = fxG[i], effectB = fxB[i], effectA = fxA[i];
+			var sourceR = srcR[i],
+				sourceG = srcG[i],
+				sourceB = srcB[i],
+				sourceA = srcA[i];
+			var effectR = fxR[i],
+				effectG = fxG[i],
+				effectB = fxB[i],
+				effectA = fxA[i];
 			var r:Float, g:Float, b:Float, a:Float;
 
 			if (type == INNER)
 			{
 				// the effect confined to the shape: scaled by the source alpha
-				var maskedR = effectR * sourceA, maskedG = effectG * sourceA, maskedB = effectB * sourceA, maskedA = effectA * sourceA;
+				var maskedR = effectR * sourceA,
+					maskedG = effectG * sourceA,
+					maskedB = effectB * sourceA,
+					maskedA = effectA * sourceA;
 				if (knockout)
 				{
 					r = maskedR;

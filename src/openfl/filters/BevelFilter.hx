@@ -178,7 +178,10 @@ import lime._internal.graphics.ImageDataUtil;
 		var shadowG = (((__shadowColor >> 8) & 0xFF) / 255.0) * __shadowAlpha;
 		var shadowB = ((__shadowColor & 0xFF) / 255.0) * __shadowAlpha;
 
-		var fxR = new Array<Float>(), fxG = new Array<Float>(), fxB = new Array<Float>(), fxA = new Array<Float>();
+		var fxR = new Array<Float>(),
+			fxG = new Array<Float>(),
+			fxB = new Array<Float>(),
+			fxA = new Array<Float>();
 		for (y in 0...height)
 		{
 			for (x in 0...width)

@@ -52,7 +52,7 @@ import openfl.Vector;
 class VertexBuffer3D
 {
 	@:noCompletion private var __context:Context3D;
-	@:noCompletion private var __data:Vector<Float>;
+	@:noCompletion private var __glBufferSize:Int = -1;
 	@:noCompletion private var __id:GLBuffer;
 	@:noCompletion private var __memoryUsage:Int;
 	@:noCompletion private var __numVertices:Int;
@@ -72,6 +72,9 @@ class VertexBuffer3D
 		__id = gl.createBuffer();
 		__stride = __vertexSize * 4;
 		__usage = (bufferUsage == Context3DBufferUsage.DYNAMIC_DRAW) ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW;
+
+		__memoryUsage = __numVertices * __stride;
+		__context.__changeMemoryUsage(__memoryUsage);
 	}
 
 	/**
@@ -82,6 +85,9 @@ class VertexBuffer3D
 	{
 		var gl = __context.gl;
 		gl.deleteBuffer(__id);
+
+		__context.__changeMemoryUsage(-__memoryUsage);
+		__memoryUsage = 0;
 	}
 
 	/**
@@ -129,7 +135,12 @@ class VertexBuffer3D
 		var gl = __context.gl;
 
 		__context.__bindGLArrayBuffer(__id);
-		gl.bufferData(gl.ARRAY_BUFFER, data, __usage);
+		// The buffer has no data store until its first bufferData() call
+		if (__glBufferSize == data.byteLength)
+			gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+		else
+			gl.bufferData(gl.ARRAY_BUFFER, data, __usage);
+		__glBufferSize = data.byteLength;
 	}
 
 	/**
@@ -150,6 +161,56 @@ class VertexBuffer3D
 		`createVertexBuffer()`.
 	**/
 	public function uploadFromVector(data:Vector<Float>, startVertex:Int, numVertices:Int):Void
+	{
+		#if lime
+		if (data == null) return;
+		var gl = __context.gl;
+
+		// TODO: Optimize more
+
+		var start = startVertex * __vertexSize;
+		var count = numVertices * __vertexSize;
+		var length = start + count;
+
+		var existingFloat32Array = __tempFloat32Array;
+
+		if (__tempFloat32Array == null || __tempFloat32Array.length < count)
+		{
+			__tempFloat32Array = new Float32Array(count);
+
+			if (existingFloat32Array != null)
+			{
+				__tempFloat32Array.set(existingFloat32Array);
+			}
+		}
+
+		for (i in start...length)
+		{
+			__tempFloat32Array[i - start] = data[i];
+		}
+
+		uploadFromTypedArray(__tempFloat32Array);
+		#end
+	}
+
+	/**
+		Uploads the data for a set of points to the rendering context from an array.
+
+		@param	data	an array of 32-bit values. A single vertex is comprised of a
+		number of values stored sequentially in the array. The number of values in a
+		vertex is specified at buffer creation using the data32PerVertex parameter to the
+		Context3D `createVertexBuffer3D()` method. The length of the array must be the
+		number of values per vertex times the number of vertexes.
+		@param	startVertex	The index of the first vertex to be loaded. A value for
+		`startVertex` not equal to zero may be used to load a sub-region of the vertex data.
+		@param	numVertices	The number of vertices represented by data.
+		@throws	TypeError	Null Pointer Error: when `data` is `null`.
+		@throws	RangeError	Bad Input Size: when number of elements in data is less than
+		`numVertices * data32PerVertex` given in Context3D `createVertexBuffer()`, or
+		when `startVertex + numVertices` is greater than `numVertices` given in Context3D
+		`createVertexBuffer()`.
+	**/
+	public function uploadFromArray(data:Array<Float>, startVertex:Int, numVertices:Int):Void
 	{
 		#if lime
 		if (data == null) return;
